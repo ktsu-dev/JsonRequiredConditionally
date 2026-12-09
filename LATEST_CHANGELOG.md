@@ -1,6 +1,6 @@
-## v1.2.34-pre.2 (prerelease)
+## v1.2.34-pre.3 (prerelease)
 
-Changes since v1.2.34-pre.1:
+Changes since v1.2.34-pre.2:
 
-- Bump Polyfill from 11.4.5 to 12.0.0 (dependabot[bot])
+- Bump the system group with 1 update (dependabot[bot])
 
