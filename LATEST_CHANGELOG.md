@@ -1,7 +1,6 @@
-## v1.2.34 (patch)
+## v1.2.35 (patch)
 
-Changes since v1.2.33:
+Changes since v1.2.34:
 
-- Refuse to read a set-only property that hides decorated members [patch] (#126) (matt-edmondson)
-- Match Int128, UInt128 and Half siblings against numeric constants [patch] (#125) (matt-edmondson)
+- ci: call the shared Update SDKs workflow instead of the inline script (#130) (matt-edmondson)
 
