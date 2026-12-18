@@ -75,6 +75,14 @@ internal static class SerializerFeatureGuard
 		typeof(JsonPropertyInfo).GetProperty("ObjectCreationHandling");
 
 	/// <summary>
+	/// <c>JsonUnmappedMemberHandlingAttribute</c>, resolved reflectively because it postdates
+	/// net7.0's in-box System.Text.Json. Where it does not exist the attribute cannot be applied, so
+	/// there is nothing to refuse.
+	/// </summary>
+	private static readonly Type? UnmappedMemberHandlingAttributeType =
+		typeof(JsonSerializer).Assembly.GetType("System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute");
+
+	/// <summary>
 	/// Throws if claiming this type would break it on the write path as well as the read path.
 	/// </summary>
 	/// <param name="typeToConvert">The type about to be claimed.</param>
@@ -118,6 +126,9 @@ internal static class SerializerFeatureGuard
 				$"{LibraryName} does not support a JsonSerializerOptions.ReferenceHandler that reads or writes reference metadata, such as ReferenceHandler.Preserve; ReferenceHandler.IgnoreCycles is supported. The converter buffers each claimed subtree and re-materializes it, and the buffered JSON of a '$ref' node carries none of the referenced object's properties -- so every armed requirement on it is reported missing, while a '$values' array arrives as a JSON object the walk cannot descend into at all. Serialization is refused as well as deserialization, so this library cannot emit a document it would then reject on read. {Remedy}");
 		}
 
+		EnsureNoTypeLevelObjectOnlyAttribute(typeToConvert, typeof(JsonNumberHandlingAttribute), "JsonNumberHandling", "NumberHandling");
+		EnsureNoTypeLevelObjectOnlyAttribute(typeToConvert, UnmappedMemberHandlingAttributeType, "JsonUnmappedMemberHandling", "UnmappedMemberHandling");
+
 		if (PreferredPropertyObjectCreationHandling is null)
 		{
 			return;
@@ -130,6 +141,34 @@ internal static class SerializerFeatureGuard
 			throw new NotSupportedException(
 				BuildPopulateMessage($"a type-level [JsonObjectCreationHandling] on '{typeToConvert.Name}'"));
 		}
+	}
+
+	/// <summary>
+	/// Throws if the type carries a type-level attribute that System.Text.Json applies only to a
+	/// type it serializes as an object.
+	/// </summary>
+	/// <param name="typeToConvert">The type about to be claimed.</param>
+	/// <param name="attributeType">The attribute type, or null when this framework does not have it.</param>
+	/// <param name="attributeName">The attribute's name as written in source, for the message.</param>
+	/// <param name="optionName">The <see cref="JsonSerializerOptions"/> property that expresses the same setting.</param>
+	/// <exception cref="NotSupportedException">The type carries the attribute.</exception>
+	/// <remarks>
+	/// The same failure as a type-level <c>[JsonObjectCreationHandling]</c>: claiming the type makes
+	/// its <c>JsonTypeInfoKind</c> <c>None</c>, and System.Text.Json then refuses the attribute on
+	/// read and on write, with an error naming member <c>''</c> or <c>JsonTypeInfoKind 'None'</c>
+	/// rather than this library (#118). The attribute is read without inheritance, as System.Text.Json
+	/// reads it. The setting still works on a type reached under a claimed holder, because the holder
+	/// materializes through the factory-free clone; only claiming the type itself breaks it.
+	/// </remarks>
+	private static void EnsureNoTypeLevelObjectOnlyAttribute(Type typeToConvert, Type? attributeType, string attributeName, string optionName)
+	{
+		if (attributeType is null || !typeToConvert.IsDefined(attributeType, inherit: false))
+		{
+			return;
+		}
+
+		throw new NotSupportedException(
+			$"{LibraryName} does not support a type-level [{attributeName}] on '{typeToConvert.Name}'. Claiming the type gives it a converter, and System.Text.Json applies that attribute only to a type it serializes as an object, so every read and write of '{typeToConvert.Name}' would fail. Set JsonSerializerOptions.{optionName} instead, or remove JsonRequiredConditionallyConverterFactory from JsonSerializerOptions.Converters.");
 	}
 
 	/// <summary>
