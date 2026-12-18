@@ -351,6 +351,71 @@ public class ContainmentTests
 	private static object ParsePopulate(PropertyInfo property) =>
 		Enum.Parse(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType, "Populate");
 
+	[TestMethod]
+	public void TypeLevelNumberHandlingThrowsNamingThisLibraryOnDeserialization()
+	{
+		NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
+			() => JsonSerializer.Deserialize<NumberHandlingConfig>("""{"Kind":"Basic","Port":"8080"}""", CreateOptions()));
+
+		AssertNamesTypeLevelAttribute(exception, "JsonNumberHandling", "NumberHandling");
+	}
+
+	[TestMethod]
+	public void TypeLevelNumberHandlingThrowsNamingThisLibraryOnSerialization()
+	{
+		NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
+			() => JsonSerializer.Serialize(new NumberHandlingConfig { Port = 1 }, CreateOptions()));
+
+		AssertNamesTypeLevelAttribute(exception, "JsonNumberHandling", "NumberHandling");
+	}
+
+	[TestMethod]
+	public void TypeLevelUnmappedMemberHandlingThrowsNamingThisLibraryOnDeserialization()
+	{
+		NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
+			() => JsonSerializer.Deserialize<UnmappedMemberHandlingConfig>("""{"Kind":"Basic"}""", CreateOptions()));
+
+		AssertNamesTypeLevelAttribute(exception, "JsonUnmappedMemberHandling", "UnmappedMemberHandling");
+	}
+
+	[TestMethod]
+	public void TypeLevelUnmappedMemberHandlingThrowsNamingThisLibraryOnSerialization()
+	{
+		NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
+			() => JsonSerializer.Serialize(new UnmappedMemberHandlingConfig(), CreateOptions()));
+
+		AssertNamesTypeLevelAttribute(exception, "JsonUnmappedMemberHandling", "UnmappedMemberHandling");
+	}
+
+	[TestMethod]
+	public void TypeLevelNumberAndUnmappedHandlingStillWorkUnderAClaimedHolder()
+	{
+		// The holder materializes its subtree through the factory-free clone, which applies both
+		// attributes, so the nested shape works and is validated today. The guard must not break it.
+		NestedTypeLevelHandlingHolder? holder = JsonSerializer.Deserialize<NestedTypeLevelHandlingHolder>(
+			"""{"Numbers":{"Kind":"Basic","Port":"8080"},"Unmapped":{"Kind":"Basic"}}""", CreateOptions());
+
+		Assert.IsNotNull(holder);
+		Assert.AreEqual(8080, holder.Numbers.Port);
+
+		JsonRequiredConditionallyException missing = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<NestedTypeLevelHandlingHolder>(
+				"""{"Numbers":{"Kind":"Advanced","Port":"1"},"Unmapped":{"Kind":"Basic"}}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Numbers.Tuning" }, [.. missing.MissingProperties]);
+
+		Assert.Throws<JsonException>(
+			() => JsonSerializer.Deserialize<NestedTypeLevelHandlingHolder>(
+				"""{"Numbers":{"Kind":"Basic","Port":1},"Unmapped":{"Kind":"Basic","Extra":1}}""", CreateOptions()));
+	}
+
+	private static void AssertNamesTypeLevelAttribute(NotSupportedException exception, string attributeName, string optionName)
+	{
+		Assert.Contains("ktsu.JsonRequiredConditionally", exception.Message);
+		Assert.Contains($"type-level [{attributeName}]", exception.Message);
+		Assert.Contains($"JsonSerializerOptions.{optionName}", exception.Message);
+	}
+
 	/// <summary>
 	/// Builds options whose resolver marks <see cref="PopulateGuardHolder"/> itself as preferring
 	/// <c>Populate</c>, standing in for a type-level <c>[JsonObjectCreationHandling]</c>.
@@ -513,4 +578,41 @@ public class ContainmentTests
 
 		Assert.Contains("Basic", json);
 	}
+}
+
+/// <summary>A decorated type carrying a type-level <see cref="JsonNumberHandlingAttribute"/>.</summary>
+[JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+public sealed class NumberHandlingConfig
+{
+	/// <summary>Gets or sets the kind.</summary>
+	public Kind Kind { get; set; }
+
+	/// <summary>Gets or sets the port.</summary>
+	public int Port { get; set; }
+
+	/// <summary>Gets or sets the tuning.</summary>
+	[JsonRequiredIfSiblingIs(nameof(Kind), Kind.Advanced)]
+	public string? Tuning { get; set; }
+}
+
+/// <summary>A decorated type carrying a type-level <see cref="JsonUnmappedMemberHandlingAttribute"/>.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class UnmappedMemberHandlingConfig
+{
+	/// <summary>Gets or sets the kind.</summary>
+	public Kind Kind { get; set; }
+
+	/// <summary>Gets or sets the tuning.</summary>
+	[JsonRequiredIfSiblingIs(nameof(Kind), Kind.Advanced)]
+	public string? Tuning { get; set; }
+}
+
+/// <summary>Holds both type-level-handling types as members, so it is the type that gets claimed.</summary>
+public sealed class NestedTypeLevelHandlingHolder
+{
+	/// <summary>Gets or sets the number-handling child.</summary>
+	public NumberHandlingConfig Numbers { get; set; } = new();
+
+	/// <summary>Gets or sets the unmapped-member-handling child.</summary>
+	public UnmappedMemberHandlingConfig Unmapped { get; set; } = new();
 }

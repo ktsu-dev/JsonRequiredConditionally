@@ -372,6 +372,15 @@ contract with no property model — in either direction. There is no working wri
 there, so the library throws first and says why, instead of leaving you with
 `InvalidOperationException: Invalid JsonTypeInfo operation for JsonTypeInfoKind 'None'`.
 
+**A type-level `[JsonNumberHandling]` or `[JsonUnmappedMemberHandling]` on a claimed type throws
+`NotSupportedException`, on both read and write.** It is the same failure as the type-level
+`[JsonObjectCreationHandling]` route: System.Text.Json applies these attributes only to a type it
+serializes as an object, and a claimed type has a converter instead. Set
+`JsonSerializerOptions.NumberHandling` or `JsonSerializerOptions.UnmappedMemberHandling`, which work
+with the factory registered. The attributes also keep working on a type reached through a claimed
+holder, since the holder materializes its subtree without this library's converter; only a type the
+factory claims itself, such as the root of `Deserialize`/`Serialize`, is refused.
+
 **`ReferenceHandler.Preserve` is not supported and throws `NotSupportedException`, on both read and
 write; so does a custom `ReferenceHandler`. `ReferenceHandler.IgnoreCycles` is supported**: it writes
 `null` where a cycle would close and does nothing on read, so it carries no reference metadata. The
