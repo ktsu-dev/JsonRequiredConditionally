@@ -319,6 +319,8 @@ internal static class RequirementRuleCompiler
 				continue;
 			}
 
+			EnsureWrittenByDeserialization(typeInfo, property, member, nameof(JsonRequiredIfSiblingIsAttribute));
+
 			SiblingCondition[] conditions = BuildConditions(type, member.Name, attributes);
 
 			// property.Name is System.Text.Json's own resolved JSON name: an explicit
@@ -380,6 +382,8 @@ internal static class RequirementRuleCompiler
 			{
 				continue;
 			}
+
+			EnsureWrittenByDeserialization(typeInfo, property, member, nameof(JsonRequiredAndNotEmptyAttribute));
 
 			// property.Name is System.Text.Json's own resolved JSON name, so an explicit
 			// [JsonPropertyName] has already won over the naming policy.
@@ -467,6 +471,33 @@ internal static class RequirementRuleCompiler
 
 		throw new InvalidOperationException(
 			$"[{nameof(JsonRequiredIfSiblingIsAttribute)}] on member '{memberName}' of type '{type.Name}' compares sibling '{siblingName}' against {described}, which can never equal a value of the sibling's type '{siblingType.Name}'.{reason}");
+	}
+
+	/// <summary>
+	/// Refuses a decorated member that System.Text.Json never writes during deserialization.
+	/// </summary>
+	/// <param name="typeInfo">The contract of the type being deserialized.</param>
+	/// <param name="property">The decorated member's contract.</param>
+	/// <param name="member">The decorated member.</param>
+	/// <param name="attributeName">The name of the attribute decorating it, for the message.</param>
+	/// <exception cref="InvalidOperationException">The member is never written by deserialization.</exception>
+	/// <remarks>
+	/// System.Text.Json discards the payload's value for a get-only member that is neither
+	/// constructor-bound nor populated in place, most often a get-only collection. Validating it
+	/// would pass or fail on JSON the caller never receives: <c>{"Tags":["a"]}</c> satisfied a
+	/// non-empty rule and then arrived as an empty list (#132). A rule that can never be honoured is
+	/// a coding error, so it fails loudly here, as an unresolvable or never-matching sibling does.
+	/// A set-only member is written, so it passes even though it cannot be read back.
+	/// </remarks>
+	private static void EnsureWrittenByDeserialization(JsonTypeInfo typeInfo, JsonPropertyInfo property, MemberInfo member, string attributeName)
+	{
+		if (property.Set is not null || IsPopulatedByDeserialization(typeInfo, property))
+		{
+			return;
+		}
+
+		throw new InvalidOperationException(
+			$"[{attributeName}] on member '{member.Name}' of type '{typeInfo.Type.Name}' can never be enforced: System.Text.Json does not write that member during deserialization, so the payload's value for it is discarded. Give it a setter or 'init' accessor, or bind it through the deserialization constructor.");
 	}
 
 	private static Func<object, object?> CreateAccessor(Type type, string siblingName, out Type siblingType)
