@@ -196,6 +196,12 @@ internal static class GraphValidator
 				DescendList(element, list, plainOptions, userOptions, comparer, path, violations);
 				break;
 
+			// Memory<T> and ReadOnlyMemory<T> are read from a JSON array in payload order but implement
+			// neither IList nor IEnumerable, so they are paired through a copy of their elements (#101).
+			case JsonValueKind.Array when RequirementRuleCompiler.IsMemory(value.GetType()):
+				DescendList(element, CopyMemory(value), plainOptions, userOptions, comparer, path, violations);
+				break;
+
 			default:
 				break;
 		}
@@ -596,6 +602,18 @@ internal static class GraphValidator
 			index++;
 		}
 	}
+
+	/// <summary>
+	/// Copies a boxed <see cref="Memory{T}"/> or <see cref="ReadOnlyMemory{T}"/> into an array.
+	/// </summary>
+	/// <param name="memory">A value for which <see cref="RequirementRuleCompiler.IsMemory"/> is true.</param>
+	/// <returns>A <c>T[]</c> holding the same elements in the same order.</returns>
+	/// <remarks>
+	/// A copy rather than the span: <see cref="DescendList"/> needs an <see cref="IList"/>, and a span
+	/// cannot be boxed. The elements are only read, so a copy of a struct element validates the same.
+	/// </remarks>
+	private static IList CopyMemory(object memory) =>
+		(IList)memory.GetType().GetMethod(nameof(Memory<>.ToArray), Type.EmptyTypes)!.Invoke(memory, null)!;
 
 	private static bool TryGetProperty(
 		JsonElement element,
