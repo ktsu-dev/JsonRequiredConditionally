@@ -679,21 +679,15 @@ internal static class GraphValidator
 			return false;
 		}
 
-		foreach (Type candidate in type.GetInterfaces())
-		{
-			if (candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-			{
-				if (itemType is not null)
-				{
-					itemType = null;
-					return false;
-				}
+		Type[] sequences = [.. type.GetInterfaces().Where(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))];
 
-				itemType = candidate.GetGenericArguments()[0];
-			}
+		if (sequences.Length != 1)
+		{
+			return false;
 		}
 
-		return itemType is not null;
+		itemType = sequences[0].GetGenericArguments()[0];
+		return true;
 	}
 
 	/// <summary>
