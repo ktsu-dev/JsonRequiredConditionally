@@ -174,6 +174,12 @@ unless an explicit `[JsonConstructor]` says otherwise, so such a property keeps 
 JSON that would have fed it is discarded. Nothing beneath it is validated, because validating it would
 report violations against a payload the serializer never applied.
 
+**A decorated member System.Text.Json would not populate throws `InvalidOperationException`** at
+first use. The usual case is a get-only collection, `public List<string> Tags { get; } = [];`, which
+System.Text.Json leaves untouched, so `{"Tags":["a"]}` would satisfy `[JsonRequiredAndNotEmpty]` and
+then arrive empty. Give the member a setter or `init` accessor, or bind it through the deserialization
+constructor. Serialization is not validated, so writing such a type still works.
+
 **All violations are reported together, with paths.** `JsonRequiredConditionallyException.MissingProperties`
 lists every property that was required but absent across the whole object graph, not just the first,
 and each entry is a path rather than a bare name:
