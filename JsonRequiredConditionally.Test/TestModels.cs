@@ -220,6 +220,41 @@ public sealed class SortedSetConfig
 	public SortedSet<SortableConfig> Items { get; set; } = [];
 }
 
+/// <summary>Holds decorated children in a set, which is not an IList.</summary>
+public sealed class HashSetConfig
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public HashSet<SimpleConfig> Items { get; set; } = [];
+}
+
+/// <summary>Holds decorated children in a queue, which is not an IList.</summary>
+public sealed class QueueConfig
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public Queue<SimpleConfig> Items { get; set; } = new();
+}
+
+/// <summary>Holds decorated children in a linked list, which is not an IList.</summary>
+public sealed class LinkedListConfig
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public LinkedList<SimpleConfig> Items { get; set; } = new();
+}
+
+/// <summary>Holds decorated children behind the ISet interface.</summary>
+public sealed class SetInterfaceConfig
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public ISet<SimpleConfig> Items { get; set; } = new HashSet<SimpleConfig>();
+}
+
+/// <summary>Holds not-empty-decorated children in a stack, which reorders them.</summary>
+public sealed class NotEmptyStackConfig
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public Stack<NotEmptyStringConfig> Items { get; set; } = new();
+}
+
 /// <summary>A decorated child ordered by a member unrelated to its payload position.</summary>
 [SuppressMessage("Design", "CA1036:Override methods on comparable types", Justification = "Test fixture implements IComparable only to give SortedSet a deterministic order that differs from payload order.")]
 public sealed class SortableConfig : IComparable<SortableConfig>

@@ -329,6 +329,50 @@ public class NestingTests
 	}
 
 	[TestMethod]
+	public void NonListCollectionMembersAreValidated()
+	{
+		// A member collection that is not an IList used to be skipped, so every violation inside it was
+		// accepted, although the same elements are rejected at the payload root (#51).
+		const string payload = """{"Items":[{"Kind":"Basic"},{"Kind":"Advanced"}]}""";
+		JsonSerializerOptions options = CreateOptions();
+
+		foreach (Action deserialize in new Action[]
+		{
+			() => JsonSerializer.Deserialize<HashSetConfig>(payload, options),
+			() => JsonSerializer.Deserialize<QueueConfig>(payload, options),
+			() => JsonSerializer.Deserialize<LinkedListConfig>(payload, options),
+			() => JsonSerializer.Deserialize<SetInterfaceConfig>(payload, options),
+			() => JsonSerializer.Deserialize<StackConfig>(payload, options),
+		})
+		{
+			JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(deserialize);
+			Assert.AreSequenceEqual(new List<string> { "Items[1].Tuning" }, [.. exception.MissingProperties]);
+		}
+	}
+
+	[TestMethod]
+	public void ComparerOrderedCollectionReportsTheJsonIndexOfTheFailingElement()
+	{
+		// SortedSet<T> yields by Rank, the reverse of payload order here, so the path must come from the
+		// JSON array position, not the position the set yields the instance at.
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<SortedSetConfig>(
+				"""{"Items":[{"Rank":2,"Kind":"Advanced"},{"Rank":1,"Kind":"Basic"}]}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Items[0].Tuning" }, [.. exception.MissingProperties]);
+	}
+
+	[TestMethod]
+	public void NotEmptyViolationsInsideAReorderingCollectionAreReported()
+	{
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<NotEmptyStackConfig>(
+				"""{"Items":[{"Name":"a"},{"Name":""}]}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Items[1].Name" }, [.. exception.EmptyProperties]);
+	}
+
+	[TestMethod]
 	public void ViolationsAtDifferentDepthsAggregateIntoOneException()
 	{
 		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
