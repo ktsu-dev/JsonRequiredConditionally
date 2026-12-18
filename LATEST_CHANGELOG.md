@@ -1,6 +1,6 @@
-## v1.2.35 (patch)
+## v1.2.36 (patch)
 
-Changes since v1.2.34:
+Changes since v1.2.35:
 
-- ci: call the shared Update SDKs workflow instead of the inline script (#130) (matt-edmondson)
+- Validate the elements of Memory\<T\> and ReadOnlyMemory\<T\> members [patch] (Claude)
 
