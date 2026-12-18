@@ -737,10 +737,32 @@ internal static class RequirementRuleCompiler
 		// struct was validated on its own, losing its path and every violation after the first.
 		Type memberType = UnwrapNullable(type);
 
-		return memberType != typeof(string) && typeof(IEnumerable).IsAssignableFrom(memberType)
+		return IsSequence(memberType)
 			? EnumerateElementTypes(memberType)
 			: [memberType];
 	}
+
+	/// <summary>
+	/// Determines whether a member type is read from JSON as a collection whose elements the walk reaches.
+	/// </summary>
+	/// <param name="type">The candidate type, already unwrapped from <see cref="Nullable{T}"/>.</param>
+	/// <returns>True for any <see cref="IEnumerable"/> other than <see cref="string"/>, and for <see cref="Memory{T}"/> and <see cref="ReadOnlyMemory{T}"/>.</returns>
+	private static bool IsSequence(Type type) =>
+		type != typeof(string) && (typeof(IEnumerable).IsAssignableFrom(type) || IsMemory(type));
+
+	/// <summary>
+	/// Determines whether a type is a closed <see cref="Memory{T}"/> or <see cref="ReadOnlyMemory{T}"/>.
+	/// </summary>
+	/// <param name="type">The candidate type.</param>
+	/// <returns>True for <c>Memory&lt;T&gt;</c> and <c>ReadOnlyMemory&lt;T&gt;</c>.</returns>
+	/// <remarks>
+	/// System.Text.Json reads both from a JSON array, but neither implements <see cref="IEnumerable"/>,
+	/// so without asking for them by name the walk neither claimed a holder reaching rules through one
+	/// nor descended into its elements, and a claimed holder's elements went unvalidated (#101).
+	/// </remarks>
+	internal static bool IsMemory(Type type) =>
+		type.IsGenericType
+		&& (type.GetGenericTypeDefinition() == typeof(Memory<>) || type.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>));
 
 	/// <summary>
 	/// Determines whether a type is a closed <see cref="KeyValuePair{TKey, TValue}"/>.
@@ -788,7 +810,7 @@ internal static class RequirementRuleCompiler
 			{
 				Type element = UnwrapNullable(immediateElement);
 
-				if (element != typeof(string) && typeof(IEnumerable).IsAssignableFrom(element))
+				if (IsSequence(element))
 				{
 					pending.Enqueue(element);
 				}
@@ -815,6 +837,12 @@ internal static class RequirementRuleCompiler
 	/// <returns>Zero or one type: the dictionary value type if the collection is a dictionary, otherwise the sequence element type.</returns>
 	private static IEnumerable<Type> EnumerateImmediateElementTypes(Type type)
 	{
+		if (IsMemory(type))
+		{
+			yield return type.GetGenericArguments()[0];
+			yield break;
+		}
+
 		// GetInterfaces on an interface type leaves out the interface itself, so a member declared as
 		// IEnumerable<T> or IDictionary<K,V> would otherwise have no element type at all.
 		Type[] candidates = type.IsInterface ? [type, .. type.GetInterfaces()] : type.GetInterfaces();
