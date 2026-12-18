@@ -190,10 +190,14 @@ internal static class GraphValidator
 			// IList, not IEnumerable: pairing is positional, so it is only sound for a collection whose
 			// enumeration order is its payload order. An IList's indexer is defined to be that order,
 			// because System.Text.Json appends each element as it reads it. Sequences that reorder --
-			// Stack<T> (LIFO), SortedSet<T> (comparer order), HashSet<T> (bucket order) -- are left
-			// alone rather than mispaired; see DescendList.
+			// Stack<T> (LIFO), SortedSet<T> (comparer order), HashSet<T> (bucket order) -- are not
+			// paired at all; see DescendElementwise.
 			case JsonValueKind.Array when value is IList list:
 				DescendList(element, list, plainOptions, userOptions, comparer, path, violations);
+				break;
+
+			case JsonValueKind.Array when TryGetEnumerableElementType(value.GetType(), out Type? itemType):
+				DescendElementwise(element, itemType!, plainOptions, userOptions, comparer, path, violations);
 				break;
 
 			// Memory<T> and ReadOnlyMemory<T> are read from a JSON array in payload order but implement
@@ -559,16 +563,14 @@ internal static class GraphValidator
 	/// Validates each element of a JSON array against the list entry materialized from it.
 	/// </summary>
 	/// <remarks>
-	/// A collection that is not an <see cref="IList"/> is not descended into at all. Pairing the
-	/// n-th JSON element with the n-th item a collection happens to yield is only correct when the
-	/// two orders agree, and for a reordering collection they do not: a <see cref="Stack{T}"/>
-	/// yields its items in reverse, so the rules compiled for one element would be evaluated against
-	/// a different one. That misreports in both directions -- a valid payload rejected because an
-	/// unrelated item failed to carry a conditionally required member, and an invalid one accepted
-	/// because the item that should have failed was checked against another element's JSON. Not
-	/// descending loses coverage for those collections, which is the same accepted boundary this
-	/// walk already has for a type behind its own converter, and is strictly safer than descending
-	/// with the wrong pairing.
+	/// Only an <see cref="IList"/> is paired here. Pairing the n-th JSON element with the n-th item a
+	/// collection happens to yield is only correct when the two orders agree, and for a reordering
+	/// collection they do not: a <see cref="Stack{T}"/> yields its items in reverse, so the rules
+	/// compiled for one element would be evaluated against a different one. That misreports in both
+	/// directions -- a valid payload rejected because an unrelated item failed to carry a
+	/// conditionally required member, and an invalid one accepted because the item that should have
+	/// failed was checked against another element's JSON. Other collections go through
+	/// <see cref="DescendElementwise"/> instead.
 	/// </remarks>
 	private static void DescendList(
 		JsonElement element,
@@ -601,6 +603,91 @@ internal static class GraphValidator
 
 			index++;
 		}
+	}
+
+	/// <summary>
+	/// Validates each element of a JSON array against a fresh instance materialized from that element
+	/// alone, for a collection that is not an <see cref="IList"/>.
+	/// </summary>
+	/// <remarks>
+	/// A <see cref="HashSet{T}"/>, <see cref="Queue{T}"/>, <see cref="LinkedList{T}"/>,
+	/// <see cref="Stack{T}"/> or <see cref="SortedSet{T}"/> cannot be paired with its JSON array by
+	/// position, because a reordering collection yields its items in a different order and a
+	/// de-duplicating one may hold fewer. Pairing anyway would check one element's rules against
+	/// another element's JSON (#26). Each element is instead materialized again on its own, through the
+	/// same factory-free options the collection was, so the instance and its JSON are paired by
+	/// construction and the path carries the element's JSON array index (#51).
+	/// </remarks>
+	private static void DescendElementwise(
+		JsonElement element,
+		Type itemType,
+		JsonSerializerOptions plainOptions,
+		JsonSerializerOptions userOptions,
+		StringComparer comparer,
+		string path,
+		ViolationCollector violations)
+	{
+		int index = 0;
+
+		foreach (JsonElement itemElement in element.EnumerateArray())
+		{
+			object? item = MaterializeElement(itemElement, itemType, plainOptions);
+
+			if (item is not null)
+			{
+				Descend(itemElement, item, plainOptions, userOptions, comparer, $"{path}[{index}]", violations);
+			}
+
+			index++;
+		}
+	}
+
+	/// <summary>
+	/// Materializes one JSON array element on its own, or returns <see langword="null"/> when it
+	/// cannot be read in isolation.
+	/// </summary>
+	/// <remarks>
+	/// The whole collection was already read through <paramref name="plainOptions"/>, so reading one
+	/// of its elements again is not expected to fail. If it does, that element is left unvalidated,
+	/// the same boundary the walk already draws beneath a custom converter, rather than failing a
+	/// payload System.Text.Json accepted.
+	/// </remarks>
+	private static object? MaterializeElement(JsonElement itemElement, Type itemType, JsonSerializerOptions plainOptions)
+	{
+		try
+		{
+			return itemElement.Deserialize(itemType, plainOptions);
+		}
+		catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException or FormatException or ArgumentException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Finds <c>T</c> for a type implementing exactly one <see cref="IEnumerable{T}"/>.
+	/// </summary>
+	/// <param name="type">The materialized collection's runtime type.</param>
+	/// <param name="itemType">The element type, when the method returns <see langword="true"/>.</param>
+	/// <returns>Whether the type is a sequence with a single element type.</returns>
+	private static bool TryGetEnumerableElementType(Type type, out Type? itemType)
+	{
+		itemType = null;
+
+		if (type == typeof(string))
+		{
+			return false;
+		}
+
+		Type[] sequences = [.. type.GetInterfaces().Where(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))];
+
+		if (sequences.Length != 1)
+		{
+			return false;
+		}
+
+		itemType = sequences[0].GetGenericArguments()[0];
+		return true;
 	}
 
 	/// <summary>

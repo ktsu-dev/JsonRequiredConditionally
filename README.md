@@ -331,7 +331,9 @@ That includes a list, array or dictionary at the root of the payload. `Deseriali
 reports every failing element in one exception, as `[0].Tuning` and `[2].Tuning`, and
 `Deserialize<Dictionary<string, Config>>` reports `a.Tuning` and `b.Tuning`. Sets, stacks, queues and
 other sequences whose order is not their payload order are not claimed at the root, so their elements
-are still validated, but one at a time: the first failing element throws, with no index.
+are still validated, but one at a time: the first failing element throws, with no index. As a member of
+a claimed type, such a collection is walked like a list: each element is read again on its own, so a
+failure is reported at its position in the JSON array, as `Items[1].Tuning`.
 
 ## Limitations
 
