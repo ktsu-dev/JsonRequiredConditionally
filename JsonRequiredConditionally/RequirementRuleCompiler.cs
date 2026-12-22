@@ -189,7 +189,9 @@ internal static class RequirementRuleCompiler
 	/// Other sequences -- sets, stacks, queues, bare <see cref="IEnumerable"/> -- are left out for the
 	/// reasons given on <c>GraphValidator.DescendList</c>: claiming one would materialize its elements
 	/// factory-free and then not walk them, so they would go unvalidated instead of being validated
-	/// one by one.
+	/// one by one. An <see cref="IList"/> that is also a set, such as <c>ImmutableSortedSet&lt;T&gt;</c>,
+	/// is still claimed: <c>GraphValidator.Descend</c> pairs it element by element rather than by
+	/// position (#115).
 	/// </remarks>
 	private static bool IsPairableCollection(Type type) =>
 		type != typeof(string) && (typeof(IList).IsAssignableFrom(type) || typeof(IDictionary).IsAssignableFrom(type));

@@ -329,6 +329,50 @@ public class NestingTests
 	}
 
 	[TestMethod]
+	public void SortedImmutableListMemberDoesNotMispairElementsWithItems()
+	{
+		// ImmutableSortedSet<T> is an IList, but it yields by Rank, the reverse of payload order here.
+		// Only the Advanced element carries Tuning, so a positional pairing faults this valid payload.
+		ImmutableSortedSetConfig? config = JsonSerializer.Deserialize<ImmutableSortedSetConfig>(
+			"""{"Items":[{"Rank":2,"Kind":"Advanced","Tuning":"x"},{"Rank":1,"Kind":"Basic"}]}""",
+			CreateOptions());
+
+		Assert.IsNotNull(config);
+		Assert.HasCount(2, config.Items);
+	}
+
+	[TestMethod]
+	public void SortedImmutableListMemberReportsTheElementThatFails()
+	{
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<ImmutableSortedSetConfig>(
+				"""{"Items":[{"Rank":2,"Kind":"Advanced"},{"Rank":1,"Kind":"Basic","Tuning":"x"}]}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Items[0].Tuning" }, [.. exception.MissingProperties]);
+	}
+
+	[TestMethod]
+	public void SortedImmutableListRootDoesNotMispairElementsWithItems()
+	{
+		System.Collections.Immutable.ImmutableSortedSet<SortableConfig>? items =
+			JsonSerializer.Deserialize<System.Collections.Immutable.ImmutableSortedSet<SortableConfig>>(
+				"""[{"Rank":2,"Kind":"Advanced","Tuning":"x"},{"Rank":1,"Kind":"Basic"}]""", CreateOptions());
+
+		Assert.IsNotNull(items);
+		Assert.HasCount(2, items);
+	}
+
+	[TestMethod]
+	public void SortedImmutableListRootReportsTheElementThatFails()
+	{
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<System.Collections.Immutable.ImmutableSortedSet<SortableConfig>>(
+				"""[{"Rank":2,"Kind":"Advanced"},{"Rank":1,"Kind":"Basic","Tuning":"x"}]""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "[0].Tuning" }, [.. exception.MissingProperties]);
+	}
+
+	[TestMethod]
 	public void NonListCollectionMembersAreValidated()
 	{
 		// A member collection that is not an IList used to be skipped, so every violation inside it was

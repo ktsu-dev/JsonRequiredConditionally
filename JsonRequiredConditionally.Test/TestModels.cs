@@ -220,6 +220,15 @@ public sealed class SortedSetConfig
 	public SortedSet<SortableConfig> Items { get; set; } = [];
 }
 
+/// <summary>
+/// Holds decorated children in an <see cref="System.Collections.Immutable.ImmutableSortedSet{T}"/>, which is
+/// an IList but keeps its items in comparer order rather than payload order.
+/// </summary>
+public sealed class ImmutableSortedSetConfig
+{
+	public System.Collections.Immutable.ImmutableSortedSet<SortableConfig> Items { get; set; } = [];
+}
+
 /// <summary>Holds decorated children in a set, which is not an IList.</summary>
 public sealed class HashSetConfig
 {
