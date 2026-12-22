@@ -555,6 +555,24 @@ public sealed class HolderShape : HolderShapeBase
 }
 
 /// <summary>
+/// A polymorphic collection whose elements reach a decorated type. Claiming it would hand System.Text.Json
+/// a custom converter for a derived type, which cannot read or write <c>$type</c>/<c>$values</c> metadata.
+/// </summary>
+[JsonDerivedType(typeof(PolymorphicConfigList), "base")]
+[JsonDerivedType(typeof(SpecialConfigList), "special")]
+[SuppressMessage("Design", "CA1002:Do not expose generic lists", Justification = "Test fixture specifically exercises a polymorphic List<T> subclass.")]
+[SuppressMessage("Naming", "CA1710:Identifiers should have correct suffix", Justification = "Test fixture name describes the scenario.")]
+public class PolymorphicConfigList : List<SimpleConfig>
+{
+}
+
+/// <summary>The derived type of <see cref="PolymorphicConfigList"/>.</summary>
+[SuppressMessage("Naming", "CA1710:Identifiers should have correct suffix", Justification = "Test fixture name describes the scenario.")]
+public sealed class SpecialConfigList : PolymorphicConfigList
+{
+}
+
+/// <summary>
 /// A type whose only decorated member is a plain public field, so it is invisible to a probe
 /// configured with <c>IncludeFields = false</c>.
 /// </summary>

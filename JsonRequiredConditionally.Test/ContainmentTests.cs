@@ -47,6 +47,49 @@ public class ContainmentTests
 	}
 
 	[TestMethod]
+	public void PolymorphicCollectionIsNotClaimedByTheFactory()
+	{
+		JsonRequiredConditionallyConverterFactory factory = new();
+
+		Assert.IsFalse(factory.CanConvert(typeof(PolymorphicConfigList)));
+		Assert.IsFalse(factory.CanConvert(typeof(SpecialConfigList)));
+		Assert.IsFalse(factory.CanConvert(typeof(List<PolymorphicConfigList>)));
+	}
+
+	[TestMethod]
+	public void PolymorphicCollectionOfDecoratedItemsDeserializes()
+	{
+		PolymorphicConfigList? value = JsonSerializer.Deserialize<PolymorphicConfigList>(
+			"""{"$type":"special","$values":[{"Kind":"Advanced","Tuning":"fast"}]}""", CreateOptions());
+
+		Assert.IsInstanceOfType<SpecialConfigList>(value);
+		Assert.HasCount(1, value);
+		Assert.AreEqual("fast", value[0].Tuning);
+	}
+
+	[TestMethod]
+	public void PolymorphicCollectionOfDecoratedItemsSerializes()
+	{
+		PolymorphicConfigList value = new SpecialConfigList { new() { Kind = Kind.Advanced, Tuning = "fast" } };
+
+		string json = JsonSerializer.Serialize(value, CreateOptions());
+
+		Assert.AreEqual("""{"$type":"special","$values":[{"Kind":"Advanced","Tuning":"fast"}]}""", json);
+	}
+
+	[TestMethod]
+	public void DecoratedItemInPolymorphicCollectionIsStillValidatedOnItsOwn()
+	{
+		// The collection is left unclaimed, so each decorated element is claimed on its own: the
+		// violation is still caught, but without the element's index, and only the first is reported.
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<PolymorphicConfigList>(
+				"""{"$type":"special","$values":[{"Kind":"Basic"},{"Kind":"Advanced"}]}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Tuning" }, [.. exception.MissingProperties], Microsoft.VisualStudio.TestTools.UnitTesting.SequenceOrder.InAnyOrder);
+	}
+
+	[TestMethod]
 	public void DecoratedNonPolymorphicTypeNestedInPolymorphicHolderIsStillValidated()
 	{
 		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
