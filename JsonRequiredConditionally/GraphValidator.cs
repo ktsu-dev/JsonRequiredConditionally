@@ -188,11 +188,12 @@ internal static class GraphValidator
 				break;
 
 			// IList, not IEnumerable: pairing is positional, so it is only sound for a collection whose
-			// enumeration order is its payload order. An IList's indexer is defined to be that order,
-			// because System.Text.Json appends each element as it reads it. Sequences that reorder --
-			// Stack<T> (LIFO), SortedSet<T> (comparer order), HashSet<T> (bucket order) -- are not
-			// paired at all; see DescendElementwise.
-			case JsonValueKind.Array when value is IList list:
+			// enumeration order is its payload order. A list that System.Text.Json appends to keeps that
+			// order, but a set that also implements IList does not: ImmutableSortedSet<T> keeps comparer
+			// order and drops duplicates (#115). Sets, like the sequences that reorder -- Stack<T> (LIFO),
+			// SortedSet<T> (comparer order), HashSet<T> (bucket order) -- are not paired by position;
+			// see DescendElementwise.
+			case JsonValueKind.Array when value is IList list && !IsSet(value.GetType()):
 				DescendList(element, list, plainOptions, userOptions, comparer, path, violations);
 				break;
 
@@ -724,6 +725,23 @@ internal static class GraphValidator
 			return null;
 		}
 	}
+
+	/// <summary>
+	/// Determines whether a collection is a set, whose order is not its payload order even when it is
+	/// also an <see cref="IList"/>.
+	/// </summary>
+	/// <param name="type">The materialized collection's runtime type.</param>
+	/// <returns>
+	/// True when the type implements <see cref="ISet{T}"/>, <c>IReadOnlySet&lt;T&gt;</c> or
+	/// <c>IImmutableSet&lt;T&gt;</c>. The last two are matched by name, since netstandard2.0 has neither.
+	/// </returns>
+	private static bool IsSet(Type type) =>
+		type.GetInterfaces().Any(candidate => candidate.IsGenericType
+			&& candidate.GetGenericTypeDefinition() is { } definition
+			&& (definition == typeof(ISet<>) || SetInterfaceNames.Contains(definition.FullName)));
+
+	private static readonly string[] SetInterfaceNames =
+		["System.Collections.Generic.IReadOnlySet`1", "System.Collections.Immutable.IImmutableSet`1"];
 
 	/// <summary>
 	/// Finds <c>T</c> for a type implementing exactly one <see cref="IEnumerable{T}"/>.
