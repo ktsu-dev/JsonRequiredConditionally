@@ -1,6 +1,8 @@
-## v1.2.37-pre.1 (prerelease)
+## v1.2.37 (patch)
 
 Changes since v1.2.36:
 
-- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
+- [patch] Validate an ImmutableSortedSet element by element, not by position (Claude)
+- [patch] Pair a non-string dictionary key under the dictionary's own comparer (Claude)
+- [patch] Leave a polymorphic list or dictionary unclaimed (Claude)
 
