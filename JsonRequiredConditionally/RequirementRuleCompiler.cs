@@ -91,6 +91,14 @@ internal static class RequirementRuleCompiler
 			return cached;
 		}
 
+		// Polymorphism is checked first: a [JsonDerivedType] collection is pairable too, but claiming it
+		// breaks its $type/$values metadata on both read and write (#114), as for any polymorphic type.
+		if (ParticipatesInPolymorphism(type))
+		{
+			EligibilityCache.TryAdd(type, false);
+			return false;
+		}
+
 		if (IsPairableCollection(type))
 		{
 			bool reaches = CollectionReachesRules(type, []);
@@ -219,7 +227,7 @@ internal static class RequirementRuleCompiler
 		{
 			Type element = UnwrapNullable(immediateElement);
 
-			if (IsPairableCollection(element)
+			if (IsPairableCollection(element) && !ParticipatesInPolymorphism(element)
 				? CollectionReachesRules(element, visited)
 				: HasRules(element))
 			{

@@ -355,7 +355,9 @@ decorated member itself, such as `[JsonRequiredAndNotEmpty]`, are still enforced
 writes and reads the type discriminator around the derived type's converter and refuses outright when
 that converter is a custom one, so claiming such a type would break a working polymorphic model on
 both read and write merely by registering this library. Refusing to claim keeps it working; the cost is
-no enforcement inside the hierarchy.
+no enforcement inside the hierarchy. A list or dictionary subclass carrying `[JsonDerivedType]` is skipped
+the same way, even at the root, so a decorated element type inside it is claimed on its own: violations
+are still enforced, but only the first is reported, and without its index or key.
 
 That cost extends one step further than it first appears. A container whose *only* route to a decorated
 type runs through a polymorphic member is itself left unclaimed, so violations found beneath it are
