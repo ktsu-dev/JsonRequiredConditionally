@@ -126,6 +126,46 @@ public class NestingTests
 	}
 
 	[TestMethod]
+	public void NonStringKeyComparerDictionaryValidatesTheOccurrenceItKeeps()
+	{
+		// The comparer folds 1 and 11 into one entry that keeps the key 1 but the value of "11",
+		// which lacks Tuning.
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<ModTenDictionaryHolder>(
+				"""{"Map":{"1":{"Kind":"Advanced","Tuning":"x"},"11":{"Kind":"Advanced"}}}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Map.1.Tuning" }, [.. exception.MissingProperties]);
+	}
+
+	[TestMethod]
+	public void NonStringKeyComparerDictionaryAcceptsAValidKeptOccurrence()
+	{
+		ModTenDictionaryHolder? holder = JsonSerializer.Deserialize<ModTenDictionaryHolder>(
+			"""{"Map":{"1":{"Kind":"Advanced"},"11":{"Kind":"Advanced","Tuning":"x"}}}""", CreateOptions());
+
+		Assert.AreEqual("x", holder?.Map[1].Tuning);
+	}
+
+	[TestMethod]
+	public void NonStringKeyOrderComparerSortedDictionaryValidatesTheOccurrenceItKeeps()
+	{
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<ModTenSortedDictionaryHolder>(
+				"""{"Map":{"1":{"Kind":"Advanced","Tuning":"x"},"11":{"Kind":"Advanced"}}}""", CreateOptions()));
+
+		Assert.AreSequenceEqual(new List<string> { "Map.1.Tuning" }, [.. exception.MissingProperties]);
+	}
+
+	[TestMethod]
+	public void NonStringKeyOrderComparerSortedDictionaryAcceptsAValidKeptOccurrence()
+	{
+		ModTenSortedDictionaryHolder? holder = JsonSerializer.Deserialize<ModTenSortedDictionaryHolder>(
+			"""{"Map":{"1":{"Kind":"Advanced"},"11":{"Kind":"Advanced","Tuning":"x"}}}""", CreateOptions());
+
+		Assert.AreEqual("x", holder?.Map[1].Tuning);
+	}
+
+	[TestMethod]
 	public void CaseInsensitiveSortedListValidatesTheOccurrenceItKeeps()
 	{
 		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(

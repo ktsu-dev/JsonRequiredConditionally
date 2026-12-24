@@ -221,7 +221,7 @@ internal static class GraphValidator
 		string path,
 		ViolationCollector violations)
 	{
-		Dictionary<object, (string Name, JsonElement Element)>? parsedKeys = null;
+		IDictionary<object, (string Name, JsonElement Element)>? parsedKeys = null;
 		IDictionary<string, JsonElement>? comparerKeys = null;
 		bool comparerResolved = false;
 
@@ -261,8 +261,10 @@ internal static class GraphValidator
 			// Any other key type is paired by parsing each JSON property name back into a key, rather
 			// than by re-formatting the CLR key as text: System.Text.Json's key formats (ISO 8601 dates,
 			// lower-case `true`, case-insensitive Guids, enum names) do not match what ToString gives,
-			// and a mismatch silently skipped the entry, and every violation inside it.
-			parsedKeys ??= ParseKeys(element, entry.Key.GetType(), plainOptions);
+			// and a mismatch silently skipped the entry, and every violation inside it. The parsed keys
+			// are mapped under the dictionary's own key comparer, so two names it folds together pair
+			// with the occurrence whose value the entry holds, as for string keys above.
+			parsedKeys ??= ParseKeys(element, entry.Key.GetType(), GetKeyComparer(dictionary, entry.Key.GetType()), plainOptions);
 
 			if (parsedKeys.TryGetValue(entry.Key, out (string Name, JsonElement Element) match))
 			{
@@ -335,7 +337,7 @@ internal static class GraphValidator
 	{
 		IDictionary<string, JsonElement> keys;
 
-		switch (GetKeyComparer(dictionary))
+		switch (GetKeyComparer(dictionary, typeof(string)))
 		{
 			case IEqualityComparer<string> equalityComparer
 				when !equalityComparer.Equals(EqualityComparer<string>.Default) && !equalityComparer.Equals(StringComparer.Ordinal):
@@ -359,19 +361,22 @@ internal static class GraphValidator
 	}
 
 	/// <summary>
-	/// Reads the key comparer of a string-keyed dictionary, from the <c>Comparer</c> property that
+	/// Reads the key comparer of a dictionary, from the <c>Comparer</c> property that
 	/// <see cref="Dictionary{TKey, TValue}"/>, <c>ConcurrentDictionary</c>,
 	/// <see cref="SortedDictionary{TKey, TValue}"/> and <see cref="SortedList{TKey, TValue}"/> expose,
 	/// or the <c>KeyComparer</c> property of <c>ImmutableDictionary</c>.
 	/// </summary>
 	/// <param name="dictionary">The materialized dictionary.</param>
+	/// <param name="keyType">The CLR type of the dictionary's keys.</param>
 	/// <returns>
 	/// The comparer, an <see cref="IEqualityComparer{T}"/> or an <see cref="IComparer{T}"/> of
-	/// <see cref="string"/>; or <see langword="null"/> when the dictionary exposes neither.
+	/// <paramref name="keyType"/>; or <see langword="null"/> when the dictionary exposes neither.
 	/// </returns>
-	private static object? GetKeyComparer(object dictionary)
+	private static object? GetKeyComparer(object dictionary, Type keyType)
 	{
 		Type type = dictionary.GetType();
+		Type equalityComparerType = typeof(IEqualityComparer<>).MakeGenericType(keyType);
+		Type orderComparerType = typeof(IComparer<>).MakeGenericType(keyType);
 
 		foreach (string name in KeyComparerPropertyNames)
 		{
@@ -388,7 +393,8 @@ internal static class GraphValidator
 
 			if (property is not null
 				&& property.GetIndexParameters().Length == 0
-				&& property.GetValue(dictionary) is { } keyComparer and (IEqualityComparer<string> or IComparer<string>))
+				&& property.GetValue(dictionary) is { } keyComparer
+				&& (equalityComparerType.IsInstanceOfType(keyComparer) || orderComparerType.IsInstanceOfType(keyComparer)))
 			{
 				return keyComparer;
 			}
@@ -459,16 +465,23 @@ internal static class GraphValidator
 	/// </summary>
 	/// <param name="element">The JSON object the dictionary was materialized from.</param>
 	/// <param name="keyType">The CLR type of the dictionary's keys.</param>
+	/// <param name="keyComparer">
+	/// The dictionary's own key comparer, from <see cref="GetKeyComparer"/>, or <see langword="null"/>
+	/// for default equality.
+	/// </param>
 	/// <param name="options">The options the dictionary was materialized through.</param>
 	/// <returns>Each parsed key, mapped to the property name as written and its value.</returns>
 	/// <remarks>
-	/// A later duplicate property name replaces an earlier one, as it does during deserialization. A
-	/// name the converter cannot parse is left out; System.Text.Json would have failed on it already.
-	/// A key type with no converter pairs nothing, the same as an unmatched key did before.
+	/// Keys are mapped under <paramref name="keyComparer"/>, so two names fold together exactly when the
+	/// dictionary itself folded them. A later occurrence of a folded key replaces an earlier one's value,
+	/// as it does during deserialization, while the name of the first is kept, as the dictionary keeps
+	/// the first key. A name the converter cannot parse is left out; System.Text.Json would have failed
+	/// on it already. A key type with no converter pairs nothing, the same as an unmatched key did before.
 	/// </remarks>
-	private static Dictionary<object, (string Name, JsonElement Element)> ParseKeys(JsonElement element, Type keyType, JsonSerializerOptions options)
+	private static IDictionary<object, (string Name, JsonElement Element)> ParseKeys(JsonElement element, Type keyType, object? keyComparer, JsonSerializerOptions options)
 	{
-		Dictionary<object, (string Name, JsonElement Element)> keys = [];
+		IDictionary<object, (string Name, JsonElement Element)> keys =
+			(IDictionary<object, (string Name, JsonElement Element)>)CreateKeyMapMethod.MakeGenericMethod(keyType).Invoke(null, [keyComparer])!;
 		JsonConverter converter;
 
 		try
@@ -501,11 +514,59 @@ internal static class GraphValidator
 
 			if (key is not UnparseableKey and not null)
 			{
-				keys[key] = (property.Name, property.Value);
+				keys[key] = keys.TryGetValue(key, out (string Name, JsonElement Element) earlier)
+					? (earlier.Name, property.Value)
+					: (property.Name, property.Value);
 			}
 		}
 
 		return keys;
+	}
+
+	private static readonly MethodInfo CreateKeyMapMethod =
+		typeof(GraphValidator).GetMethod(nameof(CreateKeyMap), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+	/// <summary>
+	/// Creates the map <see cref="ParseKeys"/> fills, keyed under a dictionary's own key comparer.
+	/// </summary>
+	/// <typeparam name="TKey">The dictionary's key type.</typeparam>
+	/// <param name="keyComparer">An <see cref="IEqualityComparer{T}"/> or <see cref="IComparer{T}"/> of <typeparamref name="TKey"/>, or <see langword="null"/>.</param>
+	/// <returns>
+	/// A <see cref="Dictionary{TKey, TValue}"/> over an equality comparer, a
+	/// <see cref="SortedDictionary{TKey, TValue}"/> over an order-only one, as the dictionary itself
+	/// folds keys; or one with default equality when there is no comparer.
+	/// </returns>
+	private static IDictionary<object, (string Name, JsonElement Element)> CreateKeyMap<TKey>(object? keyComparer) =>
+		keyComparer switch
+		{
+			IEqualityComparer<TKey> equalityComparer => new Dictionary<object, (string Name, JsonElement Element)>(new KeyEqualityComparer<TKey>(equalityComparer)),
+			IComparer<TKey> orderComparer => new SortedDictionary<object, (string Name, JsonElement Element)>(new KeyOrderComparer<TKey>(orderComparer)),
+			_ => new Dictionary<object, (string Name, JsonElement Element)>(),
+		};
+
+	/// <summary>Applies a typed key equality comparer to boxed keys.</summary>
+	/// <typeparam name="TKey">The dictionary's key type.</typeparam>
+	private sealed class KeyEqualityComparer<TKey> : IEqualityComparer<object>
+	{
+		private readonly IEqualityComparer<TKey> inner;
+
+		internal KeyEqualityComparer(IEqualityComparer<TKey> inner) => this.inner = inner;
+
+		public new bool Equals(object? x, object? y) =>
+			x is TKey left && y is TKey right ? inner.Equals(left, right) : object.Equals(x, y);
+
+		public int GetHashCode(object obj) => obj is TKey key ? inner.GetHashCode(key!) : obj.GetHashCode();
+	}
+
+	/// <summary>Applies a typed key order comparer to boxed keys.</summary>
+	/// <typeparam name="TKey">The dictionary's key type.</typeparam>
+	private sealed class KeyOrderComparer<TKey> : IComparer<object>
+	{
+		private readonly IComparer<TKey> inner;
+
+		internal KeyOrderComparer(IComparer<TKey> inner) => this.inner = inner;
+
+		public int Compare(object? x, object? y) => inner.Compare((TKey)x!, (TKey)y!);
 	}
 
 	/// <summary>

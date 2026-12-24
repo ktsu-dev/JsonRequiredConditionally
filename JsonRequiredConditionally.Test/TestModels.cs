@@ -171,6 +171,54 @@ public sealed class CaseInsensitiveSortedDictionaryHolder
 	public CaseInsensitiveSortedDictionary Map { get; set; } = [];
 }
 
+/// <summary>An equality comparer that treats two integers as equal when they agree modulo 10.</summary>
+public sealed class ModTenEquality : IEqualityComparer<int>
+{
+	public static ModTenEquality Instance { get; } = new();
+
+	public bool Equals(int x, int y) => x % 10 == y % 10;
+
+	public int GetHashCode(int obj) => obj % 10;
+}
+
+/// <summary>An order-only comparer that orders integers by their value modulo 10.</summary>
+public static class ModTenOrder
+{
+	public static IComparer<int> Instance { get; } = Comparer<int>.Create((left, right) => (left % 10).CompareTo(right % 10));
+}
+
+/// <summary>An int-keyed dictionary whose own key comparer folds keys modulo 10.</summary>
+public sealed class ModTenDictionary : Dictionary<int, SimpleConfig>
+{
+	public ModTenDictionary()
+		: base(ModTenEquality.Instance)
+	{
+	}
+}
+
+/// <summary>A holder of an int-keyed dictionary whose own key comparer folds keys modulo 10.</summary>
+public sealed class ModTenDictionaryHolder
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public ModTenDictionary Map { get; set; } = [];
+}
+
+/// <summary>An int-keyed sorted dictionary whose own order-only key comparer folds keys modulo 10.</summary>
+public sealed class ModTenSortedDictionary : SortedDictionary<int, SimpleConfig>
+{
+	public ModTenSortedDictionary()
+		: base(ModTenOrder.Instance)
+	{
+	}
+}
+
+/// <summary>A holder of an int-keyed sorted dictionary whose own key comparer folds keys modulo 10.</summary>
+public sealed class ModTenSortedDictionaryHolder
+{
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public ModTenSortedDictionary Map { get; set; } = [];
+}
+
 /// <summary>A sorted list whose own key comparer is an order-only comparer that ignores case.</summary>
 public sealed class CaseInsensitiveSortedList : SortedList<string, SimpleConfig>
 {
