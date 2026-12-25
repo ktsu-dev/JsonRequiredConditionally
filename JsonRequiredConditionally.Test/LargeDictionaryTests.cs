@@ -16,10 +16,12 @@ using System.Text.Json.Serialization;
 [TestClass]
 public class LargeDictionaryTests
 {
-	// Quadratic pairing took about 12 s for this many entries; linear pairing takes milliseconds.
-	private const int EntryCount = 80_000;
-
-	private static readonly TimeSpan Budget = TimeSpan.FromSeconds(2);
+	// Growth is measured rather than wall time, so a slow or coverage-instrumented runner, which slows
+	// both sizes alike, cannot fail the test. Quadrupling the entries quadruples linear pairing but
+	// multiplies quadratic pairing by 16; the bound sits between the two.
+	private const int SmallCount = 20_000;
+	private const int LargeCount = SmallCount * 4;
+	private const double MaxGrowth = 10;
 
 	private static JsonSerializerOptions CreateOptions() =>
 		new() { Converters = { new JsonStringEnumConverter(), new JsonRequiredConditionallyConverterFactory() } };
@@ -41,47 +43,77 @@ public class LargeDictionaryTests
 		return builder.Append('}').ToString();
 	}
 
-	private static TimeSpan Time(Action action)
+	// The best of three runs, which discards a run that a garbage collection or JIT pause landed in.
+	private static double BestMilliseconds(Action action)
 	{
-		Stopwatch stopwatch = Stopwatch.StartNew();
-		action();
-		return stopwatch.Elapsed;
+		double best = double.MaxValue;
+
+		for (int run = 0; run < 3; run++)
+		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			action();
+			best = Math.Min(best, stopwatch.Elapsed.TotalMilliseconds);
+		}
+
+		return best;
+	}
+
+	private static void AssertLinear(Func<int, Action> deserialize, string what)
+	{
+		Action small = deserialize(SmallCount);
+		Action large = deserialize(LargeCount);
+
+		// Warm up the converter and contract caches, so the timing measures only the walk.
+		small();
+
+		double smallMs = BestMilliseconds(small);
+		double largeMs = BestMilliseconds(large);
+		double growth = largeMs / Math.Max(smallMs, 1);
+
+		Assert.IsLessThan(MaxGrowth, growth, $"{what}: {SmallCount} entries took {smallMs:F0} ms and {LargeCount} took {largeMs:F0} ms, {growth:F1}x for 4x the entries.");
 	}
 
 	[TestMethod]
 	public void LargeStringDictionaryBesideARuleIsValidatedInLinearTime()
 	{
 		JsonSerializerOptions options = CreateOptions();
-		string json = $$"""{"Kind":"Basic","Tags":{{BuildObject(EntryCount, i => "\"v\"")}}}""";
 
-		// Warm up the converter and contract caches, so the timing measures only the walk.
-		_ = JsonSerializer.Deserialize<TaggedConfig>("""{"Kind":"Basic","Tags":{"a":"b"}}""", options);
-
-		TaggedConfig? config = null;
-		TimeSpan elapsed = Time(() => config = JsonSerializer.Deserialize<TaggedConfig>(json, options));
+		TaggedConfig? config = JsonSerializer.Deserialize<TaggedConfig>(
+			$$"""{"Kind":"Basic","Tags":{{BuildObject(LargeCount, i => "\"v\"")}}}""", options);
 
 		Assert.IsNotNull(config);
-		Assert.HasCount(EntryCount, config.Tags!);
-		Assert.IsLessThan(Budget, elapsed, $"Deserializing {EntryCount} string tags took {elapsed}.");
+		Assert.HasCount(LargeCount, config.Tags!);
+
+		AssertLinear(
+			count =>
+			{
+				string json = $$"""{"Kind":"Basic","Tags":{{BuildObject(count, i => "\"v\"")}}}""";
+				return () => JsonSerializer.Deserialize<TaggedConfig>(json, options);
+			},
+			"String tags");
 	}
 
 	[TestMethod]
 	public void LargeDecoratedDictionaryIsValidatedInLinearTime()
 	{
 		JsonSerializerOptions options = CreateOptions();
-		string json = $$"""{"Items":[],"Lookup":{{BuildObject(EntryCount, i => i == EntryCount - 1 ? """{"Kind":"Advanced"}""" : """{"Kind":"Basic"}""")}}}""";
 
-		_ = JsonSerializer.Deserialize<CollectionConfig>("""{"Items":[],"Lookup":{"a":{"Kind":"Basic"}}}""", options);
-
-		JsonRequiredConditionallyException? exception = null;
-		TimeSpan elapsed = Time(() => exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
-			() => JsonSerializer.Deserialize<CollectionConfig>(json, options)));
+		JsonRequiredConditionallyException exception = Assert.ThrowsExactly<JsonRequiredConditionallyException>(
+			() => JsonSerializer.Deserialize<CollectionConfig>(
+				$$"""{"Items":[],"Lookup":{{BuildObject(LargeCount, i => i == LargeCount - 1 ? """{"Kind":"Advanced"}""" : """{"Kind":"Basic"}""")}}}""", options));
 
 		Assert.AreSequenceEqual(
-			new List<string> { $"Lookup.{EntryCount - 1}.Tuning" },
-			[.. exception!.MissingProperties],
+			new List<string> { $"Lookup.{LargeCount - 1}.Tuning" },
+			[.. exception.MissingProperties],
 			Microsoft.VisualStudio.TestTools.UnitTesting.SequenceOrder.InAnyOrder);
-		Assert.IsLessThan(Budget, elapsed, $"Validating {EntryCount} decorated entries took {elapsed}.");
+
+		AssertLinear(
+			count =>
+			{
+				string json = $$"""{"Items":[],"Lookup":{{BuildObject(count, i => """{"Kind":"Basic"}""")}}}""";
+				return () => JsonSerializer.Deserialize<CollectionConfig>(json, options);
+			},
+			"Decorated entries");
 	}
 
 	[TestMethod]
