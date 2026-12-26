@@ -204,4 +204,90 @@ public class NotEmptyTests
 		Assert.IsNotNull(config);
 		Assert.AreEqual(0, config.Count);
 	}
+
+	// The rest of the semantics table for every member shape the spec lists (#61): an absent member is
+	// missing rather than empty, null is empty, and a populated payload is accepted. Emptiness is judged
+	// from the payload element, so a set or array is held to the same table as a list.
+
+	[TestMethod]
+	public void AbsentListIsReportedAsMissing() => AssertMissing<NotEmptyListConfig>("Items");
+
+	[TestMethod]
+	public void AbsentSetIsReportedAsMissing() => AssertMissing<NotEmptySetConfig>("Tags");
+
+	[TestMethod]
+	public void AbsentArrayIsReportedAsMissing() => AssertMissing<NotEmptyArrayConfig>("Values");
+
+	[TestMethod]
+	public void AbsentDictionaryIsReportedAsMissing() => AssertMissing<NotEmptyDictionaryConfig>("Lookup");
+
+	[TestMethod]
+	public void AbsentMemberBehindACustomConverterIsReportedAsMissing() => AssertMissing<NotEmptyConvertedConfig>("Label");
+
+	[TestMethod]
+	public void NullSetIsReportedAsEmpty()
+	{
+		JsonRequiredConditionallyException exception = Throws<NotEmptySetConfig>(/*lang=json,strict*/ """{"Tags":null}""");
+
+		Assert.IsEmpty(exception.MissingProperties);
+		Assert.AreSequenceEqual(new List<string> { "Tags" }, [.. exception.EmptyProperties]);
+	}
+
+	[TestMethod]
+	public void NullArrayIsReportedAsEmpty()
+	{
+		JsonRequiredConditionallyException exception = Throws<NotEmptyArrayConfig>(/*lang=json,strict*/ """{"Values":null}""");
+
+		Assert.IsEmpty(exception.MissingProperties);
+		Assert.AreSequenceEqual(new List<string> { "Values" }, [.. exception.EmptyProperties]);
+	}
+
+	[TestMethod]
+	public void PopulatedSetIsAccepted()
+	{
+		NotEmptySetConfig? config = JsonSerializer.Deserialize<NotEmptySetConfig>(
+			/*lang=json,strict*/ """{"Tags":["a","b"]}""", CreateOptions());
+
+		Assert.IsNotNull(config);
+		Assert.HasCount(2, config.Tags!);
+	}
+
+	[TestMethod]
+	public void SetOfRepeatedValuesIsAccepted()
+	{
+		// The set collapses the repeats, but the payload array is not empty, and that is what is judged.
+		NotEmptySetConfig? config = JsonSerializer.Deserialize<NotEmptySetConfig>(
+			/*lang=json,strict*/ """{"Tags":["a","a"]}""", CreateOptions());
+
+		Assert.IsNotNull(config);
+		Assert.HasCount(1, config.Tags!);
+	}
+
+	[TestMethod]
+	public void PopulatedArrayIsAccepted()
+	{
+		NotEmptyArrayConfig? config = JsonSerializer.Deserialize<NotEmptyArrayConfig>(
+			/*lang=json,strict*/ """{"Values":["a"]}""", CreateOptions());
+
+		Assert.IsNotNull(config);
+		Assert.HasCount(1, config.Values!);
+	}
+
+	[TestMethod]
+	public void WhitespaceBehindACustomConverterIsAccepted()
+	{
+		NotEmptyConvertedConfig? config = JsonSerializer.Deserialize<NotEmptyConvertedConfig>(
+			/*lang=json,strict*/ """{"Label":" "}""", CreateOptions());
+
+		Assert.IsNotNull(config);
+		Assert.AreEqual(" ", config.Label!.Value);
+	}
+
+	private static void AssertMissing<T>(string member)
+	{
+		JsonRequiredConditionallyException exception = Throws<T>(/*lang=json,strict*/ "{}");
+
+		Assert.AreSequenceEqual(new List<string> { member }, [.. exception.MissingProperties]);
+		Assert.IsEmpty(exception.EmptyProperties);
+	}
 }
