@@ -223,8 +223,7 @@ internal static class GraphValidator
 		ViolationCollector violations)
 	{
 		IDictionary<object, (string Name, JsonElement Element)>? parsedKeys = null;
-		IDictionary<string, JsonElement>? comparerKeys = null;
-		bool comparerResolved = false;
+		IDictionary<string, JsonElement>? stringKeys = null;
 
 		// Enumerate the dictionary's own entries rather than indexing it: IDictionary's object-keyed
 		// indexer returns null for a key of the wrong CLR type (e.g. int) instead of matching the
@@ -237,21 +236,25 @@ internal static class GraphValidator
 				continue;
 			}
 
+			// A string, number, enum or other scalar value carries no members, so no rule can sit below
+			// it. Skipping it before any lookup means a Dictionary<string, string> of tags or headers
+			// is not descended at all (#58).
+			if (IsScalar(entry.Value.GetType()))
+			{
+				continue;
+			}
+
 			if (entry.Key is string key)
 			{
 				// System.Text.Json never matches dictionary keys case-insensitively itself, so "a" and "A"
 				// are each paired with their own entry whatever PropertyNameCaseInsensitive says. The
 				// dictionary's own key comparer can still fold them into one entry, which keeps the first
 				// spelling but the value of the last occurrence, so that occurrence is the one to pair.
-				if (!comparerResolved)
-				{
-					comparerKeys = MapByKeyComparer(element, dictionary);
-					comparerResolved = true;
-				}
+				// The names are mapped once, not looked up per entry: JsonElement.TryGetProperty scans
+				// the object linearly, which made a dictionary of n entries cost O(n^2) (#58).
+				stringKeys ??= MapByKeyComparer(element, dictionary);
 
-				if (comparerKeys is null
-					? element.TryGetProperty(key, out JsonElement child)
-					: comparerKeys.TryGetValue(key, out child))
+				if (stringKeys.TryGetValue(key, out JsonElement child))
 				{
 					Descend(child, entry.Value, plainOptions, userOptions, comparer, Combine(path, key), violations);
 				}
@@ -318,14 +321,15 @@ internal static class GraphValidator
 
 	/// <summary>
 	/// Maps every property name of a JSON object to its value under a string-keyed dictionary's own key
-	/// comparer, when that comparer is not ordinal.
+	/// comparer, or ordinally when that comparer is ordinal or cannot be found.
 	/// </summary>
 	/// <param name="element">The JSON object the dictionary was materialized from.</param>
 	/// <param name="dictionary">The materialized dictionary.</param>
 	/// <returns>
 	/// The names mapped through the dictionary's comparer, a later occurrence replacing an earlier
-	/// one as it does during deserialization; or <see langword="null"/> when the comparer is ordinal
-	/// or cannot be found, and each key matches only its own exact spelling.
+	/// one as it does during deserialization. Under an ordinal comparer each key matches only its own
+	/// exact spelling, and the last occurrence wins, as <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/>
+	/// would find it.
 	/// </returns>
 	/// <remarks>
 	/// An equality comparer, as a <see cref="Dictionary{TKey, TValue}"/> has, maps the names into a
@@ -334,24 +338,17 @@ internal static class GraphValidator
 	/// maps them into a <see cref="SortedDictionary{TKey, TValue}"/> over it, so two names fold
 	/// together exactly when the dictionary itself folded them.
 	/// </remarks>
-	private static IDictionary<string, JsonElement>? MapByKeyComparer(JsonElement element, object dictionary)
+	private static IDictionary<string, JsonElement> MapByKeyComparer(JsonElement element, object dictionary)
 	{
-		IDictionary<string, JsonElement> keys;
-
-		switch (GetKeyComparer(dictionary, typeof(string)))
+		IDictionary<string, JsonElement> keys = GetKeyComparer(dictionary, typeof(string)) switch
 		{
-			case IEqualityComparer<string> equalityComparer
-				when !equalityComparer.Equals(EqualityComparer<string>.Default) && !equalityComparer.Equals(StringComparer.Ordinal):
-				keys = new Dictionary<string, JsonElement>(equalityComparer);
-				break;
-
-			case IComparer<string> orderComparer when !orderComparer.Equals(StringComparer.Ordinal):
-				keys = new SortedDictionary<string, JsonElement>(orderComparer);
-				break;
-
-			default:
-				return null;
-		}
+			IEqualityComparer<string> equalityComparer
+				when !equalityComparer.Equals(EqualityComparer<string>.Default) && !equalityComparer.Equals(StringComparer.Ordinal)
+				=> new Dictionary<string, JsonElement>(equalityComparer),
+			IComparer<string> orderComparer when !orderComparer.Equals(StringComparer.Ordinal)
+				=> new SortedDictionary<string, JsonElement>(orderComparer),
+			_ => new Dictionary<string, JsonElement>(StringComparer.Ordinal),
+		};
 
 		foreach (JsonProperty property in element.EnumerateObject())
 		{
@@ -780,6 +777,22 @@ internal static class GraphValidator
 	/// </remarks>
 	private static IList CopyMemory(object memory) =>
 		(IList)memory.GetType().GetMethod(nameof(Memory<>.ToArray), Type.EmptyTypes)!.Invoke(memory, null)!;
+
+	/// <summary>
+	/// Determines whether a runtime value type is a scalar that has no members to walk, so no rule
+	/// can be reached through it.
+	/// </summary>
+	/// <param name="type">The runtime type of a value.</param>
+	/// <returns>True for strings, primitives, enums and the other built-in scalar types.</returns>
+	private static bool IsScalar(Type type) =>
+		type.IsPrimitive
+		|| type.IsEnum
+		|| type == typeof(string)
+		|| type == typeof(decimal)
+		|| type == typeof(DateTime)
+		|| type == typeof(DateTimeOffset)
+		|| type == typeof(TimeSpan)
+		|| type == typeof(Guid);
 
 	private static bool TryGetProperty(
 		JsonElement element,

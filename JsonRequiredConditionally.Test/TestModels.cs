@@ -1677,3 +1677,15 @@ public sealed class InexactIntegerConstantHalfSiblingConfig
 	[JsonRequiredIfSiblingIs(nameof(H), 2049)]
 	public string? Tuning { get; set; }
 }
+
+/// <summary>A decorated type with a free-form string dictionary beside its rule (#58).</summary>
+public sealed class TaggedConfig
+{
+	public Kind Kind { get; set; }
+
+	[JsonRequiredIfSiblingIs(nameof(Kind), Kind.Advanced)]
+	public string? Tuning { get; set; }
+
+	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Test fixture round-trips through JSON deserialization, which requires a settable collection property.")]
+	public Dictionary<string, string>? Tags { get; set; }
+}
