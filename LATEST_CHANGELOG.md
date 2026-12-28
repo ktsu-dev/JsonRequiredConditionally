@@ -1,8 +1,7 @@
-## v1.2.38 (patch)
+## v1.2.39-pre.1 (prerelease)
 
-Changes since v1.2.37:
+Changes since v1.2.38:
 
-- Assert linear growth instead of a wall-clock budget in LargeDictionaryTests (Claude)
-- Cover every NotEmpty payload shape for sets, arrays and converted members (Claude)
-- Pair string-keyed dictionaries in linear time (Claude)
+- Bump Polyfill from 12.1.0 to 12.2.0 (dependabot[bot])
+- Bump the ktsu group with 9 updates (dependabot[bot])
 
